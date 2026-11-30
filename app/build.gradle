@@ -1,0 +1,26 @@
+plugins {
+    id 'com.android.application'
+}
+android {
+    namespace 'com.movielistening.app'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.movielistening.app'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            // 직접 배포용: 디버그 키로 서명해 바로 설치할 수 있게 함 (Play 스토어 등록 시 본인 키로 교체)
+            signingConfig signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    aaptOptions { noCompress 'mp3' }
+}

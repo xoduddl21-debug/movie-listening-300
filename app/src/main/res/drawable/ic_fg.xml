@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 클래퍼보드 + 재생 버튼 모양의 아이콘 (108dp 캔버스, 가운데 72dp가 안전 영역) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M32,46h44a4,4 0 0 1 4,4v24a4,4 0 0 1 -4,4h-44a4,4 0 0 1 -4,-4v-24a4,4 0 0 1 4,-4z"/>
+    <path android:fillColor="#151517" android:pathData="M28,34h52v9h-52z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M34,34h7l-5,9h-7zM48,34h7l-5,9h-7zM62,34h7l-5,9h-7zM76,34h4l-5,9h-7z"/>
+    <path android:fillColor="#C1121F" android:pathData="M49,53l14,9l-14,9z"/>
+</vector>

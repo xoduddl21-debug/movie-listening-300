@@ -8,14 +8,28 @@ android {
         applicationId 'com.movielistening.app'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        // GitHub Actions 빌드 번호로 버전을 자동으로 올림 (업데이트 설치에 필요)
+        def run = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
+        versionCode run
+        versionName "1.0.${run}"
+    }
+    // 고정 서명 키: GitHub Secrets에서 받아 옴. 키가 같아야 기존 앱 위에 업데이트 설치가 됨.
+    def ksFile = System.getenv('KEYSTORE_FILE')
+    signingConfigs {
+        release {
+            if (ksFile) {
+                storeFile file(ksFile)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         release {
             minifyEnabled false
-            // 직접 배포용: 디버그 키로 서명해 바로 설치할 수 있게 함 (Play 스토어 등록 시 본인 키로 교체)
-            signingConfig signingConfigs.debug
+            // 키가 없으면(로컬 Android Studio 빌드 등) 디버그 키로 서명
+            signingConfig ksFile ? signingConfigs.release : signingConfigs.debug
         }
     }
     compileOptions {

@@ -14,12 +14,38 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: echo "ANDROID_HOME=$ANDROID_HOME" && ls $ANDROID_HOME/platforms
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - run: gradle assembleRelease --no-daemon
-      - run: cp app/build/outputs/apk/release/app-release.apk MovieListening300.apk
+      - name: Decode signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KEYSTORE_BASE64 secret is missing. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Build release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+      - name: Verify signature
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk MovieListening300.apk
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$APKSIGNER" verify --print-certs MovieListening300.apk | tee cert.txt
+          SHA=$(grep -m1 "SHA-256 digest" cert.txt | awk -F': ' '{print $2}')
+          {
+            echo "휴대폰에서 아래 MovieListening300.apk 를 눌러 다운로드한 뒤 설치하세요."
+            echo "이전 버전이 설치되어 있으면 '업데이트'로 설치되고 진도가 유지됩니다."
+            echo
+            echo "버전: 1.0.${{ github.run_number }}"
+            echo "서명 인증서 SHA-256: \`$SHA\`"
+          } > notes.md
       - uses: actions/upload-artifact@v4
         with:
           name: MovieListening300-apk
@@ -28,5 +54,8 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: 무비 리스닝 300 v1.0.${{ github.run_number }}
-          body: 휴대폰에서 아래 MovieListening300.apk 를 눌러 다운로드한 뒤 설치하세요.
+          body_path: notes.md
           files: MovieListening300.apk
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"

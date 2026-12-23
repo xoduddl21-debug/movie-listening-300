@@ -40,10 +40,14 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk MovieListening300.apk
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
           "$APKSIGNER" verify --print-certs MovieListening300.apk | tee cert.txt
-          SHA=$(grep -m1 "SHA-256 digest" cert.txt | awk -F': ' '{print $2}')
+          SHA=$(grep -m1 -oE "SHA-256 digest: [0-9a-f]+" cert.txt | awk '{print $3}')
           {
             echo "휴대폰에서 아래 MovieListening300.apk 를 눌러 다운로드한 뒤 설치하세요."
-            echo "이전 버전이 설치되어 있으면 '업데이트'로 설치되고 진도가 유지됩니다."
+            if [ -n "$KEYSTORE_FILE" ]; then
+              echo "고정 키 버전이 이미 설치되어 있으면 '업데이트'로 설치되고 진도가 유지됩니다."
+            else
+              echo "임시 키로 서명된 버전입니다. 기존 앱을 삭제한 뒤 설치해야 하며, 진도가 초기화됩니다."
+            fi
             echo
             echo "버전: 1.0.${{ github.run_number }}"
             echo "서명: $SIGN_KIND"

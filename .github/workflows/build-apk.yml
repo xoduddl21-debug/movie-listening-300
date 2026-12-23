@@ -22,11 +22,13 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::KEYSTORE_BASE64 secret is missing. Add it under Settings > Secrets and variables > Actions."
-            exit 1
+            echo "::warning::KEYSTORE_BASE64 secret is missing; signing with a temporary debug key."
+            echo "SIGN_KIND=임시 키 (Secrets 미등록 — 업데이트 설치 불가)" >> "$GITHUB_ENV"
+          else
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "SIGN_KIND=고정 키" >> "$GITHUB_ENV"
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
       - name: Build release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -44,6 +46,7 @@ jobs:
             echo "이전 버전이 설치되어 있으면 '업데이트'로 설치되고 진도가 유지됩니다."
             echo
             echo "버전: 1.0.${{ github.run_number }}"
+            echo "서명: $SIGN_KIND"
             echo "서명 인증서 SHA-256: \`$SHA\`"
           } > notes.md
       - uses: actions/upload-artifact@v4

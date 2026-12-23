@@ -88,7 +88,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        web.evaluateJavascript("try{document.querySelectorAll('audio').forEach(a=>a.pause())}catch(e){}", null);
+        web.evaluateJavascript("try{window.__stopAudio&&window.__stopAudio()}catch(e){}", null);
         web.onPause();
     }
 

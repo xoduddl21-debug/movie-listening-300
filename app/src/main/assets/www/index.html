@@ -137,39 +137,66 @@ const view=document.getElementById("view");
 const list=()=>DATA[S.lv];
 const memCount=lv=>DATA[lv].filter((_,i)=>S.mem[key(lv,i)]).length;
 
-/* ---------- audio ---------- */
+/* ---------- audio (Web Audio: decode once, play exact slices, no seek latency) ---------- */
 const P={beginner:"b",intermediate:"i",advanced:"a"};
 const fidOf=(lv,i)=>P[lv]+String(i+1).padStart(3,"0");
-const AU=new Audio();AU.preload="auto";
-let playId=0;
 const warn=document.getElementById("warn");
-function setRate(r){try{AU.defaultPlaybackRate=r;AU.playbackRate=r;AU.preservesPitch=true;AU.webkitPreservesPitch=true;AU.mozPreservesPitch=true}catch(e){}}
-const BL={};
-function load(fid){if(BL[fid])return BL[fid].p;const o={};
- o.p=fetch("audio/"+fid+".mp3").then(r=>{if(!r.ok)throw new Error("http");return r.blob()}).then(b=>{o.url=URL.createObjectURL(b);return o.url});
- o.p.catch(()=>{delete BL[fid]});BL[fid]=o;return o.p}
+const AC=window.AudioContext||window.webkitAudioContext;
+let ctx=null;
+const getCtx=()=>{if(!ctx&&AC){try{ctx=new AC()}catch(e){}}return ctx};
+const BUF={},ST={};
+function load(fid){
+ if(BUF[fid])return BUF[fid];
+ const c=getCtx();if(!c){const z=Promise.reject(new Error("noaudio"));z.catch(()=>{});return z}
+ const p=fetch("audio/"+fid+".mp3").then(r=>{if(!r.ok)throw new Error("http");return r.arrayBuffer()})
+  .then(ab=>new Promise((res,rej)=>{const q=c.decodeAudioData(ab,res,rej);if(q&&q.then)q.then(res,rej)}));
+ p.then(buf=>{p.buf=buf},()=>{delete BUF[fid]});
+ BUF[fid]=p;return p;
+}
+/* pitch-preserving time stretch (WSOLA) for slow/fast playback */
+function stretch(c,buf,st,en,r){
+ const sr=buf.sampleRate,d=buf.getChannelData(0).subarray(Math.floor(st*sr),Math.floor(en*sr));
+ const N=Math.round(sr*0.04),Hs=N>>1,Ha=Hs*r,tol=Math.round(sr*0.012);
+ const outLen=Math.ceil(d.length/r)+N,out=new Float32Array(outLen),nm=new Float32Array(outLen),w=new Float32Array(N);
+ for(let i=0;i<N;i++)w[i]=0.5-0.5*Math.cos(2*Math.PI*i/(N-1));
+ let prev=0;
+ for(let k=0;;k++){
+  const op=k*Hs,nom=Math.round(k*Ha);
+  if(nom+tol+N>=d.length||op+N>=outLen)break;
+  let best=nom;
+  if(k>0){const ref=prev+Hs;if(ref+N>=d.length)break;let bc=-Infinity;
+   for(let dd=-tol;dd<=tol;dd+=3){const q=nom+dd;if(q<0)continue;let s=0;for(let i=0;i<N;i+=4)s+=d[ref+i]*d[q+i];if(s>bc){bc=s;best=q}}}
+  for(let i=0;i<N;i++){out[op+i]+=d[best+i]*w[i];nm[op+i]+=w[i]}
+  prev=best;
+ }
+ for(let i=0;i<outLen;i++)if(nm[i]>1e-3)out[i]/=nm[i];
+ const ob=c.createBuffer(1,outLen,sr);ob.getChannelData(0).set(out);return ob;
+}
+let cur=null,playId=0;
+function stop(){playId++;if(cur){try{cur.onended=null;cur.stop()}catch(e){}cur=null}}
+window.__stopAudio=()=>{stop();try{ctx&&ctx.suspend()}catch(e){}};
 function play(fid,a,b,onLine,rate){
  const sg=SEG[fid];if(!sg)return;
- const tok=++playId;try{AU.pause()}catch(e){}
- const o=BL[fid];
- if(o&&o.url)start(o.url,tok,sg,a,b,onLine,rate);
- else load(fid).then(u=>{if(tok===playId)start(u,tok,sg,a,b,onLine,rate)}).catch(()=>{if(tok===playId)warn.style.display="block"});
+ stop();const tok=playId;
+ const c=getCtx();if(!c){warn.style.display="block";return}
+ if(c.state!=="running"){try{c.resume()}catch(e){}}
+ const p=load(fid);
+ const go=buf=>{if(tok!==playId)return;warn.style.display="none";startBuf(c,buf,fid,sg,a,b,onLine,rate||+S.rate,tok)};
+ if(p.buf)go(p.buf);else p.then(go).catch(()=>{if(tok===playId)warn.style.display="block"});
 }
-function start(u,tok,sg,a,b,onLine,rate){
- if(AU.src!==u)AU.src=u;const r=rate||+S.rate;setRate(r);
- const st=Math.max(0,sg[a][0]-0.05),en=sg[b][1]+0.2;
- const seek=()=>{if(tok!==playId)return;try{AU.currentTime=st}catch(e){}setRate(r)};
- if(AU.readyState>=1)seek();else AU.addEventListener("loadedmetadata",seek,{once:true});
- warn.style.display="none";
- const p=AU.play();if(p&&p.catch)p.catch(e=>{if(tok===playId&&e.name!=="AbortError")warn.style.display="block"});
- let last=-2;
- const tick=()=>{if(tok!==playId)return;const t=AU.currentTime;
-  if(AU.readyState>=1&&(t>=en||AU.ended)&&t>=st){AU.pause();onLine&&onLine(-1);return}
-  if(onLine){let k=-1;for(let j=a;j<=b;j++)if(t>=sg[j][0]-0.1&&t<sg[j][1]+0.35)k=j;if(k!==last){last=k;onLine(k)}}
-  requestAnimationFrame(tick)};
- requestAnimationFrame(tick);
+function startBuf(c,buf,fid,sg,a,b,onLine,r,tok){
+ const st=Math.max(0,sg[a][0]-0.06),en=Math.min(buf.duration,sg[b][1]+0.15);
+ const src=c.createBufferSource();let off,dur;
+ if(Math.abs(r-1)<0.01){src.buffer=buf;off=st;dur=en-st}
+ else{const k=fid+"|"+a+"|"+b+"|"+r;src.buffer=ST[k]||(ST[k]=stretch(c,buf,st,en,r));off=0;dur=src.buffer.duration}
+ src.connect(c.destination);
+ const t0=c.currentTime+0.08;
+ src.start(t0,off,dur);cur=src;
+ src.onended=()=>{if(tok===playId){cur=null;onLine&&onLine(-1)}};
+ if(onLine){let last=-2;const tick=()=>{if(tok!==playId)return;const el=c.currentTime-t0;const t=st+Math.max(0,el)*r;
+  let k=-1;if(el>=0)for(let j=a;j<=b;j++)if(t>=sg[j][0]-0.1&&t<sg[j][1]+0.35)k=j;
+  if(k!==last){last=k;onLine(k)}if(el<dur+0.3)requestAnimationFrame(tick)};requestAnimationFrame(tick)}
 }
-const stop=()=>{playId++;try{AU.pause()}catch(e){}};
 const keyLine=it=>it.d.findIndex(l=>l[1].includes("["));
 
 /* ---------- top bars ---------- */
